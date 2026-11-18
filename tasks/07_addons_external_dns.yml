@@ -68,6 +68,27 @@
       check_mode: false
       changed_when: false
 
+    # The TSIG secret goes into a Secret and reaches ExternalDNS as EXTERNAL_DNS_RFC2136_TSIG_SECRET (every flag has such an environment variable), not as a command-line argument: an argument stands in clear text in the Deployment and the process list, readable by everyone who may read Deployments. The key name and algorithm stay arguments, they are not secret.
+    - name: TSIG secret of each External-DNS release
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_root }}"
+        state: "{{ _edns.state | default('present') }}"
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: "{{ _edns_release }}-tsig"
+            namespace: "{{ external_dns_namespace }}"
+          type: Opaque
+          stringData:
+            tsig-secret: "{{ _edns.tsig_secret_value }}"
+      loop: "{{ _external_dns_zones }}"
+      loop_control:
+        loop_var: _edns
+        index_var: _edns_idx
+        label: "{{ _edns.zone }}"
+      no_log: true
+
     - name: Install, upgrade or remove External-DNS
       kubernetes.core.helm:
         name: "{{ _edns_release }}"
