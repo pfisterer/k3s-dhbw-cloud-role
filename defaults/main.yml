@@ -446,7 +446,7 @@ external_dns_version: "v0.23.0"
 # pinned image silently drifts into untested combinations.
 external_dns_chart_version: "1.23.0"
 
-external_dns_log_level: "debug"
+external_dns_log_level: "info"
 
 # Reconciliation interval. Every run pulls a FULL TSIG AXFR of the zone, so with
 # many clusters publishing into one shared zone this is the dominant load on the
