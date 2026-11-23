@@ -340,7 +340,7 @@ cert_manager_namespace: cert-manager
 # issues the wildcard certificate — an upgrade here is worth deciding, not
 # inheriting from the calendar. Raise this deliberately, after reading the
 # cert-manager release notes for the versions being skipped.
-cert_manager_chart_version: "v1.21.2"
+cert_manager_chart_version: "v1.21.3"
 
 # Comma-separated controller feature gates, passed to the chart's featureGates
 # value (empty = none, the chart then omits the flag entirely).

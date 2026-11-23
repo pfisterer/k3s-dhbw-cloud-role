@@ -57,6 +57,8 @@
         # See defaults/main.yml: pinned so a run does not silently upgrade the
         # component that issues the wildcard certificate.
         chart_version: "{{ cert_manager_chart_version }}"
+        # A raised pin must be in the node's index even when only this tag runs.
+        update_repo_cache: true
         release_namespace: "{{ cert_manager_namespace }}"
         kubeconfig: "{{ kubeconfig_root }}"
         state: present
