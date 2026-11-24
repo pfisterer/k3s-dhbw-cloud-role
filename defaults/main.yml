@@ -438,13 +438,13 @@ external_dns_namespace: external-dns
 # server) bubbled up as a hard error, so the controller called log.Fatalf and the
 # pod crash-looped. Since v0.21.0 the rfc2136 provider wraps it in a SoftError,
 # which the controller logs and retries on the next interval.
-external_dns_version: "v0.23.0"
+external_dns_version: "v0.24.0"
 
 # ExternalDNS Helm chart version. Empty = latest from the chart repository; pin a
 # version for reproducible installs. Keep this in sync with the image tag above
-# (chart 1.23.0 ships appVersion 0.23.0) — an unpinned chart combined with a
+# (chart 1.24.0 ships appVersion 0.24.0) — an unpinned chart combined with a
 # pinned image silently drifts into untested combinations.
-external_dns_chart_version: "1.23.0"
+external_dns_chart_version: "1.24.0"
 
 external_dns_log_level: "info"
 
