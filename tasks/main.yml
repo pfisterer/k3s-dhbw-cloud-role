@@ -26,8 +26,8 @@
   ansible.builtin.include_tasks:
     file: 03_network.yml
     apply:
-      tags: [k3s, network]
-  tags: [k3s, network]
+      tags: [k3s, network, mtu]
+  tags: [k3s, network, mtu]
 
 # No `when` on the list here: the include also runs with an EMPTY list so a
 # previously managed /etc/resolv.conf can be released again (revert path) —
@@ -46,6 +46,14 @@
       tags: [k3s, network, preflight, connectivity]
   tags: [k3s, network, preflight, connectivity]
 
+# Before the install, so a new node starts with the right pod MTU
+- name: Include pod MTU tasks
+  ansible.builtin.include_tasks:
+    file: 04a_pod_mtu.yml
+    apply:
+      tags: [k3s, network, mtu]
+  tags: [k3s, network, mtu]
+
 - name: Include k3s install tasks
   ansible.builtin.include_tasks:
     file: 04_k3s_install.yml
@@ -59,6 +67,11 @@
     apply:
       tags: [k3s, image_gc]
   tags: [k3s, image_gc]
+
+# Restart k3s now if a config change above asked for it, not at the end of the play: a restart after the addons drops the API server while cert-manager finishes its ACME order, and the wildcard certificate can stay unissued (order "ready", never finalized)
+- name: Apply pending k3s restarts before the addons
+  ansible.builtin.meta: flush_handlers
+  tags: [k3s, image_gc, mtu]
 
 - name: Include helm addons tasks
   ansible.builtin.include_tasks:

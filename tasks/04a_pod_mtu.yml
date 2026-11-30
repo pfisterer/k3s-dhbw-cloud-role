@@ -1,0 +1,113 @@
+---
+# Pod MTU for dual-stack clusters.
+#
+# flannel writes ONE MTU for the pod network (FLANNEL_MTU in /run/flannel/subnet.env), and on dual-stack it takes the IPv4 VXLAN value: interface MTU minus 50. The IPv6 VXLAN device (flannel-v6.1) gets interface MTU minus 70, because the outer IPv6 header is 20 bytes larger. cni0, every veth and eth0 in every pod therefore end up 20 bytes too large for IPv6 pod traffic between nodes (1450 against 1430 on a 1500 network).
+#
+# Most of the time Path MTU Discovery hides this: the node drops the oversized packet and answers with ICMPv6 Packet Too Big. When that does not reach the sender in time, the large packets of a connection are lost while the small ones get through. On the lab cluster this showed as image pulls on one node failing for minutes with "TLS handshake timeout" (TCP connects, the certificate never arrives), and as Ip6FragFails on the node running Traefik.
+#
+# The fix gives the pods the smaller of both values. k3s has no flag for the pod MTU, but it accepts its own CNI config (flannel-cni-conf); the flannel CNI plugin uses an "mtu" in the delegate instead of FLANNEL_MTU. The file below is k3s' default config plus that one key.
+#
+# Written before the install and as a config.yaml.d drop-in, like the image GC settings: a new node starts with it, and an existing node gets it on the next run (restart via the handler). Existing pods keep their MTU until they are recreated, and cni0 keeps its MTU until it is set again, which the last task does.
+
+- name: Detect the flannel backend
+  ansible.builtin.set_fact:
+    # Only the default VXLAN backend has the per-family overhead difference; other backends (wireguard-native, host-gw, …) are left to flannel.
+    _flannel_vxlan: "{{ ('wireguard' not in (k3s_extra_exec_args | default(''))) and ('flannel-backend' not in (k3s_extra_exec_args | default(''))) }}"
+
+- name: Compute the pod MTU
+  ansible.builtin.set_fact:
+    _pod_mtu: >-
+      {{ (k3s_pod_mtu | int) if (k3s_pod_mtu | int) > 0
+         else ([(ansible_facts.default_ipv4.mtu | default(1500) | int) - 50, (ansible_facts.default_ipv6.mtu | default(1500) | int) - 70] | min)
+           if (_ip_family == 'dual' and _flannel_vxlan | bool)
+         else 0 }}
+
+- name: Ensure the k3s config drop-in directory exists
+  become: true
+  ansible.builtin.file:
+    path: /etc/rancher/k3s/config.yaml.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: (_pod_mtu | int) > 0
+
+- name: Write the flannel CNI config with the pod MTU
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/flannel-cni.conflist
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      {
+        "name": "cbr0",
+        "cniVersion": "1.0.0",
+        "plugins": [
+          {
+            "type": "flannel",
+            "delegate": {
+              "hairpinMode": true,
+              "forceAddress": true,
+              "isDefaultGateway": true,
+              "mtu": {{ _pod_mtu | int }}
+            }
+          },
+          {
+            "type": "portmap",
+            "capabilities": {
+              "portMappings": true
+            }
+          },
+          {
+            "type": "bandwidth",
+            "capabilities": {
+              "bandwidth": true
+            }
+          }
+        ]
+      }
+  when: (_pod_mtu | int) > 0
+  notify: Restart k3s
+
+- name: Point k3s at the flannel CNI config
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/config.yaml.d/20-pod-mtu.yaml
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      # Managed by the k3s-dhbw-cloud role. Do not edit on the node.
+      flannel-cni-conf: /etc/rancher/k3s/flannel-cni.conflist
+  when: (_pod_mtu | int) > 0
+  notify: Restart k3s
+
+- name: Remove the pod MTU override when it does not apply
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/rancher/k3s/config.yaml.d/20-pod-mtu.yaml
+    - /etc/rancher/k3s/flannel-cni.conflist
+  when: (_pod_mtu | int) == 0
+  notify: Restart k3s
+
+# The bridge plugin sets the MTU of cni0 only when it creates the bridge, so on an existing node it keeps the old value until a reboot. New veths already get the new MTU from the config above.
+- name: Read the MTU of cni0
+  ansible.builtin.slurp:
+    src: /sys/class/net/cni0/mtu
+  register: _cni0_mtu
+  failed_when: false
+  when: (_pod_mtu | int) > 0
+
+- name: Set the MTU of cni0
+  become: true
+  ansible.builtin.command:
+    cmd: "ip link set dev cni0 mtu {{ _pod_mtu | int }}"
+  when:
+    - (_pod_mtu | int) > 0
+    - _cni0_mtu.content is defined
+    - (_cni0_mtu.content | b64decode | trim | int) != (_pod_mtu | int)
+  changed_when: true

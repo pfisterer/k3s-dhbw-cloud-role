@@ -325,11 +325,12 @@ Every task file is included with its tags applied to the tasks inside, so a narr
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `preflight`, `python`      | Python bootstrap on a fresh host (`preflight` also covers the connectivity check)                               |
 | `bootstrap`                | Base packages, client tooling, Longhorn node prerequisites, kernel sysctls                                      |
-| `k3s`                      | Network settings, upstream DNS, connectivity check, k3s install, kubelet image GC                               |
+| `k3s`                      | Network settings, upstream DNS, connectivity check, pod MTU, k3s install, kubelet image GC                      |
 | `network`                  | Network settings, upstream DNS, connectivity check                                                              |
 | `upstream_dns`             | Only the `/etc/resolv.conf` management (`upstream_dns_servers`)                                                  |
 | `connectivity`             | Only the inter-node overlay connectivity check                                                                  |
 | `image_gc`                 | Only the kubelet image garbage collection drop-in                                                               |
+| `mtu`                      | Network settings and the pod MTU (flannel CNI config, `cni0`)                                                    |
 | `helm`                     | helm-diff plugin and Helm repositories (server only)                                                            |
 | `certmanager`              | cert-manager, ClusterIssuer, wildcard certificate, Traefik default TLS store (server only)                      |
 | `externaldns`              | ExternalDNS (server only)                                                                                       |
@@ -382,6 +383,14 @@ Applies to every node. The settings are written as a k3s drop-in (`/etc/rancher/
 | `k3s_image_gc_enabled`        | `true`  | Lower kubelet's image GC thresholds (upstream starts at 85 % disk usage). `false` removes the drop-in, reverting to kubelet's defaults.                                     |
 | `k3s_image_gc_high_threshold` | `75`    | Disk usage (percent) above which kubelet starts deleting unused images, oldest first.                                                                                       |
 | `k3s_image_gc_low_threshold`  | `65`    | Usage kubelet deletes down to. Keep it above what the node uses for everything that is not an image (volumes, logs, system), or kubelet can never reach it and keeps retrying. |
+
+### Pod MTU
+
+On a dual-stack cluster flannel gives all pod interfaces the IPv4 VXLAN MTU (interface MTU − 50), although IPv6 VXLAN needs 20 bytes more for its outer header (interface MTU − 70). IPv6 pod traffic between nodes then depends on Path MTU Discovery, and when an ICMPv6 Packet Too Big gets lost, connections hang as soon as large packets flow (seen as image pulls failing with `TLS handshake timeout` for minutes). The role therefore writes its own flannel CNI config with the smaller MTU (`/etc/rancher/k3s/flannel-cni.conflist`, referenced by the drop-in `config.yaml.d/20-pod-mtu.yaml` as `flannel-cni-conf`) and sets `cni0` to it. A change restarts `k3s`/`k3s-agent`; pods that already run keep their old MTU until they are recreated (rolling restart or node reboot). Tag `mtu`.
+
+| Variable      | Default | Description                                                                                                                                                                              |
+| ------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `k3s_pod_mtu` | `0`     | Pod MTU. `0` = auto: on dual-stack with the default VXLAN backend min(IPv4 interface MTU − 50, IPv6 interface MTU − 70), otherwise flannel's own value (override files are removed). A positive value forces it. |
 
 ### Preflight (connectivity)
 
@@ -507,6 +516,11 @@ kubectl get nodes
 ## Changelog
 
 This role uses calendar versioning (`YYYY.MM.DD`).
+
+### 2026.11.30
+
+**Fixed**
+- **Pod MTU on dual-stack clusters** (`k3s_pod_mtu`, default auto). flannel used the IPv4 VXLAN MTU (1450 on a 1500 network) for all pod interfaces, 20 bytes more than the IPv6 VXLAN device allows (1430). Large IPv6 packets between pods on different nodes were dropped whenever Path MTU Discovery did not catch it in time; on a lab cluster this let image pulls on one node fail for minutes with `TLS handshake timeout`. The role now writes a flannel CNI config with the smaller MTU and sets `cni0` to it; existing pods keep the old MTU until they are recreated. Tag `mtu`.
 
 ### 2026.10.09
 

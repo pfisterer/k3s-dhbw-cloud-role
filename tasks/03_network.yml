@@ -5,6 +5,12 @@
 # (ordered families, node IPs, CIDRs, TLS SANs, external IP and k3s exec args).
 # ─────────────────────────────────────────────────────────────────────────────
 
+# A narrow run (--tags mtu, --tags upstream_dns, …) skips the play's fact gathering when the play carries its own tags, and every family decision below would then see no addresses at all
+- name: Gather network facts when the play did not
+  ansible.builtin.setup:
+    gather_subset: [network]
+  when: ansible_facts.default_ipv4 is not defined and ansible_facts.default_ipv6 is not defined
+
 - name: Determine base node addresses
   ansible.builtin.set_fact:
     _node_ipv4: "{{ ansible_facts.default_ipv4.address | default('') }}"

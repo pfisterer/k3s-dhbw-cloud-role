@@ -100,6 +100,12 @@ k3s_exec_args: ""
 k3s_extra_exec_args: ""
 
 # -----------------------------------------------------------------------------
+## 📏 Pod MTU
+# -----------------------------------------------------------------------------
+# MTU of the pod interfaces (cni0, veths, eth0 in the pods). 0 = auto: on a dual-stack cluster with the default VXLAN backend the smaller of (IPv4 interface MTU - 50) and (IPv6 interface MTU - 70), otherwise flannel's own value. flannel alone uses the IPv4 value on dual-stack, 20 bytes too large for IPv6 pod traffic between nodes. Set a positive value to force it.
+k3s_pod_mtu: 0
+
+# -----------------------------------------------------------------------------
 ## 🧹 Kubelet image garbage collection
 # -----------------------------------------------------------------------------
 # kubelet removes unused images on its own — but only once the disk is fuller
