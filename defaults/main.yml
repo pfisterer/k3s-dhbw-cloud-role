@@ -205,7 +205,7 @@ k3s_auto_upgrade_window_timezone: "Europe/Berlin"
 system_upgrade_namespace: system-upgrade
 
 # system-upgrade-controller release to install. Pinned, so a role run does not upgrade the controller on the side; "latest" tracks the newest GitHub release.
-system_upgrade_controller_version: "v0.21.0"
+system_upgrade_controller_version: "v0.21.1"
 
 # -----------------------------------------------------------------------------
 ## 🧰 Bootstrap: client / developer tooling
