@@ -36,11 +36,16 @@
     # --- Controller install. get_url (follows GitHub's redirect to storage) then
     # apply the local manifests; kubernetes.core.k8s has no URL source. The
     # controller manifest creates the system-upgrade namespace + ServiceAccount.
+    # The version is part of the file name: get_url does not download again while
+    # the file exists, so a fixed name kept applying the first release's manifest
+    # after the pin was raised. "latest" has no version in the name and is
+    # therefore always fetched again (force).
     - name: Download system-upgrade-controller CRD manifest
       ansible.builtin.get_url:
         url: "{{ _suc_manifest_base }}/crd.yaml"
-        dest: /root/system-upgrade-controller-crd.yaml
+        dest: /root/system-upgrade-controller-{{ system_upgrade_controller_version }}-crd.yaml
         mode: "0600"
+        force: "{{ system_upgrade_controller_version == 'latest' }}"
       # Downloads in --check too, for the same reason the renders do: the apply
       # tasks below read these files, so skipping the fetch ends the run instead
       # of showing what would change. Note the difference to a template render —
@@ -52,20 +57,21 @@
     - name: Download system-upgrade-controller manifest
       ansible.builtin.get_url:
         url: "{{ _suc_manifest_base }}/system-upgrade-controller.yaml"
-        dest: /root/system-upgrade-controller.yaml
+        dest: /root/system-upgrade-controller-{{ system_upgrade_controller_version }}.yaml
         mode: "0600"
+        force: "{{ system_upgrade_controller_version == 'latest' }}"
       check_mode: false
       changed_when: false
 
     - name: Apply the system-upgrade-controller CRD
       kubernetes.core.k8s:
-        src: /root/system-upgrade-controller-crd.yaml
+        src: /root/system-upgrade-controller-{{ system_upgrade_controller_version }}-crd.yaml
         kubeconfig: "{{ kubeconfig_root }}"
         state: present
 
     - name: Apply the system-upgrade-controller
       kubernetes.core.k8s:
-        src: /root/system-upgrade-controller.yaml
+        src: /root/system-upgrade-controller-{{ system_upgrade_controller_version }}.yaml
         kubeconfig: "{{ kubeconfig_root }}"
         state: present
 
