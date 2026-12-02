@@ -59,6 +59,7 @@ extraArgs:
   - --rfc2136-tsig-secret-alg={{ _edns.tsig_secret_alg | default(rfc2136_tsig_secret_alg) }}
   - --rfc2136-tsig-keyname={{ _edns.tsig_secret_keyname }}
   - --rfc2136-axfr
+  - --rfc2136-min-ttl={{ external_dns_min_ttl }}
 
 # The TSIG secret from the Secret of this release (07_addons_external_dns.yml), not as an argument.
 env:

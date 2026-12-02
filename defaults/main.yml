@@ -480,6 +480,9 @@ external_dns_txt_prefix: dynamic-zones-dns-
 rfc2136_dns_host: "141.72.5.244"
 rfc2136_dns_port: 53
 
+# Smallest TTL external-dns writes. Without it the rfc2136 provider writes TTL 0 for every record that has no external-dns.alpha.kubernetes.io/ttl annotation, and resolvers then ask anew for every lookup (02.12.2026: api. and chat.llm.services.dhbw.cloud failed to resolve on a laptop while dig still worked). An annotation with a higher TTL still wins.
+external_dns_min_ttl: "300s"
+
 # Target networks external-dns must never publish to public DNS. Ingress/Service
 # status often lists every node address, including private/NAT ranges (e.g. the
 # IPv4 NAT addresses on a dual-stack cluster). These are excluded so only the
