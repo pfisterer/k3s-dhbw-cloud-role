@@ -246,11 +246,7 @@ longhorn_version: ""
 # replicas stay unscheduled and volumes are "Degraded" (the role asserts this).
 # 1 keeps disk usage at 1x (each extra replica is a full copy of the written data,
 # so 2 doubles and 3 triples the Longhorn footprint) -- the right default for the
-# small lab VMs. It does NOT block the automatic rolling k3s upgrades, because
-# longhorn_node_drain_policy below live-migrates the last replica off a node before
-# draining it. Raise to 2/3 (<= node count) only when you want redundancy against a
-# node *failure* (a crashed node loses its single-replica volumes until restored);
-# that is a storage-vs-resilience trade-off, independent of upgrades.
+# small lab VMs. The automatic rolling k3s upgrades still work with 1 replica because longhorn_node_drain_policy below moves the last replica off a node before draining it, but only if another node can take it (see the capacity condition there). Raise to 2/3 (<= node count) only when you want redundancy against a node *failure* (a crashed node loses its single-replica volumes until restored); that is a storage-vs-resilience trade-off.
 longhorn_replica_count: 1
 
 # Automatically rebalance replicas across nodes when scheduling allows (e.g. after a
@@ -269,12 +265,9 @@ longhorn_data_locality: best-effort
 
 # What Longhorn does when a node is drained (as the automatic k3s upgrades do). This
 # -- not a higher replica count -- is what keeps upgrades from hanging.
-# "block-for-eviction-if-contains-last-replica" makes Longhorn live-migrate the last
-# healthy replica off the node before allowing the drain, so a rolling upgrade never
-# hangs even for single-replica volumes and without a permanent second copy. The
-# Longhorn chart default ("block-if-contains-last-replica") instead blocks the drain
-# indefinitely (DeadlineExceeded -> node stuck cordoned). Set "always-allow" only if
-# you accept temporary volume unavailability during drains.
+# "block-for-eviction-if-contains-last-replica" makes Longhorn move the last replica (running or stopped) off the node before allowing the drain, so single-replica volumes need no permanent second copy. The Longhorn chart default ("block-if-contains-last-replica") instead blocks the drain indefinitely (DeadlineExceeded -> node stuck cordoned).
+# Capacity condition: the eviction only succeeds if another node can schedule the replica, and Longhorn counts the volume's nominal (requested) size, not the bytes written, against that node's free disk minus its 25 % minimal-available reserve. If no node qualifies, the drain blocks just like with the chart default (lab cluster, 2026-12-04: a 20Gi registry volume holding 1.6 GB on 40 GB nodes kept a node cordoned for two days). Keep PVC requests close to what the data needs, or give the nodes enough disk headroom for the largest volume.
+# "allow-if-replica-is-stopped" is no way out: it lets detached volumes go but blocks for good on a running last replica, without trying to move it. Set "always-allow" only if you accept temporary volume unavailability during drains.
 longhorn_node_drain_policy: block-for-eviction-if-contains-last-replica
 
 # Make Longhorn the cluster's default StorageClass. When true, k3s' built-in

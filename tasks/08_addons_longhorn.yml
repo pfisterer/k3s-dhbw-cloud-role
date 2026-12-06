@@ -65,9 +65,7 @@
             # Spread replicas across nodes so no single node ends up holding several
             # "last replicas" (which would each block a drain during a rolling upgrade).
             replicaAutoBalance: "{{ longhorn_replica_auto_balance }}"
-            # Live-migrate the last replica off a node before allowing it to be drained,
-            # so the role's automatic rolling k3s upgrades never hang on a single-replica
-            # volume (the chart default block-if-contains-last-replica blocks forever).
+            # Move the last replica off a node before allowing it to be drained, so the role's automatic rolling k3s upgrades do not hang on a single-replica volume (the chart default block-if-contains-last-replica blocks forever). Needs another node with room for the volume's nominal size, see longhorn_node_drain_policy in defaults/main.yml.
             nodeDrainPolicy: "{{ longhorn_node_drain_policy }}"
             # Allow reserving more than the raw disk size (thin-provisioned volumes).
             # Needed so storage-hungry labs (e.g. Apache Ozone) can schedule their
