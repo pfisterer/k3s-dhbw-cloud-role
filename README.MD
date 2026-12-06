@@ -325,11 +325,12 @@ Every task file is included with its tags applied to the tasks inside, so a narr
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `preflight`, `python`      | Python bootstrap on a fresh host (`preflight` also covers the connectivity check)                               |
 | `bootstrap`                | Base packages, client tooling, Longhorn node prerequisites, kernel sysctls                                      |
-| `k3s`                      | Network settings, upstream DNS, connectivity check, pod MTU, k3s install, kubelet image GC                      |
+| `k3s`                      | Network settings, upstream DNS, connectivity check, pod MTU, k3s install, kubelet image GC, gateway-api-crd override |
 | `network`                  | Network settings, upstream DNS, connectivity check                                                              |
 | `upstream_dns`             | Only the `/etc/resolv.conf` management (`upstream_dns_servers`)                                                  |
 | `connectivity`             | Only the inter-node overlay connectivity check                                                                  |
 | `image_gc`                 | Only the kubelet image garbage collection drop-in                                                               |
+| `gateway_api`              | Only the gateway-api-crd chart override (k3s#15097, server only)                                                |
 | `mtu`                      | Network settings and the pod MTU (flannel CNI config, `cni0`)                                                    |
 | `helm`                     | helm-diff plugin and Helm repositories (server only)                                                            |
 | `certmanager`              | cert-manager, ClusterIssuer, wildcard certificate, Traefik default TLS store (server only)                      |
@@ -383,6 +384,14 @@ Applies to every node. The settings are written as a k3s drop-in (`/etc/rancher/
 | `k3s_image_gc_enabled`        | `true`  | Lower kubelet's image GC thresholds (upstream starts at 85 % disk usage). `false` removes the drop-in, reverting to kubelet's defaults.                                     |
 | `k3s_image_gc_high_threshold` | `75`    | Disk usage (percent) above which kubelet starts deleting unused images, oldest first.                                                                                       |
 | `k3s_image_gc_low_threshold`  | `65`    | Usage kubelet deletes down to. Keep it above what the node uses for everything that is not an image (volumes, logs, system), or kubelet can never reach it and keeps retrying. |
+
+### gateway-api-crd chart override
+
+k3s v1.37.3 ships a new packaged chart `gateway-api-crd` whose install fails forever with `forceConflicts enabled when serverSideApply disabled` ([k3s-io/k3s#15097](https://github.com/k3s-io/k3s/issues/15097)); helm-controller retries it every few seconds, writing a new release revision each time and keeping the server busy. The role puts a `HelmChartConfig` with `forceConflicts: false` (and `failurePolicy: retry`, since the CRD would otherwise default to `reinstall`) into the k3s auto-deploy directory `/var/lib/rancher/k3s/server/manifests/` on server nodes. The chart then installs normally and later chart updates still apply; no restart is needed. Tag `gateway_api`.
+
+| Variable                         | Default | Description                                                                                                       |
+| -------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
+| `k3s_gateway_api_crd_workaround` | `true`  | Write the override. `false` removes the file, and k3s deletes the `HelmChartConfig`. Turn off once k3s fixes the chart. |
 
 ### Pod MTU
 
@@ -516,6 +525,11 @@ kubectl get nodes
 ## Changelog
 
 This role uses calendar versioning (`YYYY.MM.DD`).
+
+### 2026.12.06
+
+**Fixed**
+- **gateway-api-crd install loop after the k3s v1.37.3 upgrade** ([k3s-io/k3s#15097](https://github.com/k3s-io/k3s/issues/15097), `k3s_gateway_api_crd_workaround`, default `true`). The packaged chart failed with `forceConflicts enabled when serverSideApply disabled` and helm-controller retried it every few seconds; a lab cluster reached revision ~35,900 two days after its automatic upgrade. The role now writes a `HelmChartConfig` with `forceConflicts: false` into the k3s auto-deploy directory on server nodes. Tag `gateway_api`.
 
 ### 2026.11.30
 

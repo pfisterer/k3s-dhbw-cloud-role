@@ -68,6 +68,15 @@
       tags: [k3s, image_gc]
   tags: [k3s, image_gc]
 
+# Server only: the file goes into the k3s auto-deploy directory, which only servers read
+- name: Include gateway-api-crd chart override (k3s#15097)
+  ansible.builtin.include_tasks:
+    file: 04c_gateway_api_crd.yml
+    apply:
+      tags: [k3s, gateway_api]
+  tags: [k3s, gateway_api]
+  when: k3s_role == 'server'
+
 # Restart k3s now if a config change above asked for it, not at the end of the play: a restart after the addons drops the API server while cert-manager finishes its ACME order, and the wildcard certificate can stay unissued (order "ready", never finalized)
 - name: Apply pending k3s restarts before the addons
   ansible.builtin.meta: flush_handlers

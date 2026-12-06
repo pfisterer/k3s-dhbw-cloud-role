@@ -125,6 +125,9 @@ k3s_image_gc_high_threshold: 75
 # retries every few minutes having already deleted all it can.
 k3s_image_gc_low_threshold: 65
 
+# Workaround for k3s-io/k3s#15097: the gateway-api-crd chart packaged with k3s v1.37.3 fails to install forever (forceConflicts without server-side apply) and its job retries every few seconds. True writes a HelmChartConfig with forceConflicts: false into the k3s auto-deploy directory of the server nodes; false removes it again (k3s then deletes the object). Turn it off once k3s ships a fixed chart.
+k3s_gateway_api_crd_workaround: true
+
 # Standard path where K3s stores the main kubeconfig file on the node.
 kubeconfig_root: /etc/rancher/k3s/k3s.yaml
 

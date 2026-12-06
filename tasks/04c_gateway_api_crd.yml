@@ -1,0 +1,34 @@
+---
+# Workaround for k3s-io/k3s#15097: k3s v1.37.3 ships a new packaged chart gateway-api-crd whose HelmChart sets forceConflicts while helm-controller installs it with --server-side=false. Helm rejects that combination ("forceConflicts enabled when serverSideApply disabled"), the install job fails and is retried every few seconds forever. Each try writes a new release revision Secret (~850 KB) and keeps the server node busy; the lab cluster sat at revision ~35,900 two days after the automatic upgrade.
+#
+# The override is a HelmChartConfig, as suggested in k3s-io/helm-controller#367. It turns forceConflicts off, so the chart installs, and future chart updates still go through (unlike the .skip file, which blocks the chart for good). failurePolicy is stated explicitly: the HelmChartConfig CRD defaults it to "reinstall", which would override the HelmChart's own "retry".
+#
+# Written to the k3s auto-deploy directory instead of applied through the API: k3s applies it on its own, also on a server that is installed later, and no restart is needed. On a k3s version without the gateway-api-crd chart the object simply matches nothing.
+#
+# Remove the workaround (k3s_gateway_api_crd_workaround: false) once a k3s release fixes the chart. Deleting the file makes k3s delete the HelmChartConfig again.
+
+- name: Override the packaged gateway-api-crd chart (k3s#15097)
+  become: true
+  ansible.builtin.copy:
+    dest: /var/lib/rancher/k3s/server/manifests/gateway-api-crd-config.yaml
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      # Managed by the k3s-dhbw-cloud role (k3s-io/k3s#15097). Do not edit on the node.
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChartConfig
+      metadata:
+        name: gateway-api-crd
+        namespace: kube-system
+      spec:
+        forceConflicts: false
+        failurePolicy: retry
+  when: k3s_gateway_api_crd_workaround | bool
+
+- name: Remove the gateway-api-crd override when disabled
+  become: true
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/server/manifests/gateway-api-crd-config.yaml
+    state: absent
+  when: not (k3s_gateway_api_crd_workaround | bool)
