@@ -68,6 +68,14 @@
       tags: [k3s, image_gc]
   tags: [k3s, image_gc]
 
+# Every node; no `when` on the switch, so turning it off removes the unit again
+- name: Include free page reporting tasks
+  ansible.builtin.include_tasks:
+    file: 04d_free_page_reporting.yml
+    apply:
+      tags: [k3s, free_page_reporting]
+  tags: [k3s, free_page_reporting]
+
 # Server only: the file goes into the k3s auto-deploy directory, which only servers read
 - name: Include gateway-api-crd chart override (k3s#15097)
   ansible.builtin.include_tasks:

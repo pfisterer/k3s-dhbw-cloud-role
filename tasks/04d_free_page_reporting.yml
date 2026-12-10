@@ -1,0 +1,119 @@
+---
+# Stop virtio-balloon free page reporting on OpenStack/KVM guests.
+#
+# With VIRTIO_BALLOON_F_REPORTING (feature bit 5) the guest hands freed memory back to the hypervisor about two seconds after it was freed, in 2 MB blocks (page_reporting_order 9). The next allocation of that memory faults it back in on the host, at 120–200 MB/s instead of several GB/s. Measured on newstack (fileserver probe, 12/2026): writing 500 MB into the page cache after a few seconds of idle took 1.5–3.3 s in 4 of 10 runs instead of 0.3 s; SMB writes from a k3s node to a fileserver VM had 8 of 30 runs above 1.5 s with only the server fixed, none once the client node was fixed too (median 0.63 s, max 0.96 s). Every write burst after a pause pays it: page cache, image pulls, containers starting.
+#
+# The guest kernel has no switch for reporting alone (CONFIG_PAGE_REPORTING is built in, page_reporting_order only goes up to the largest order), so a unit unbinds the virtio_balloon driver from devices that offer the feature. The price: the host can no longer inflate the balloon to take memory back, and it loses the guest's memory statistics. Agree with the cloud's operators before turning it on, if they overcommit memory.
+#
+# A systemd unit rather than a one-off unbind, because the driver binds again at every boot. Hosts without such a device (bare metal, other hypervisors) are left alone: the loop finds nothing.
+
+- name: Install the script that unbinds and binds the balloon driver
+  become: true
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/virtio-balloon-reporting
+    owner: root
+    group: root
+    mode: "0755"
+    # features is a string of 0/1 characters, one per feature bit; character 6 is bit 5 (VIRTIO_BALLOON_F_REPORTING). Device id 0x0005 is the balloon. "on" binds the driver again, which turns reporting back on.
+    content: |
+      #!/bin/sh
+      # Managed by the k3s-dhbw-cloud role (k3s_disable_free_page_reporting). Do not edit on the node.
+      # off: unbind virtio_balloon from devices that offer free page reporting. on: bind it to balloon devices without a driver.
+      set -eu
+      drv=/sys/bus/virtio/drivers/virtio_balloon
+      case "${1:-}" in
+        off)
+          for v in "$drv"/virtio*; do
+            [ -e "$v" ] || continue
+            [ "$(cut -c6 "$v/features")" = 1 ] || continue
+            echo "${v##*/}" > "$drv/unbind"
+            echo "unbound ${v##*/}"
+          done
+          ;;
+        on)
+          for v in /sys/bus/virtio/devices/virtio*; do
+            [ -e "$v" ] || continue
+            [ "$(cat "$v/device")" = 0x0005 ] || continue
+            [ -e "$v/driver" ] && continue
+            echo "${v##*/}" > "$drv/bind"
+            echo "bound ${v##*/}"
+          done
+          ;;
+        *)
+          echo "usage: $0 off|on" >&2
+          exit 2
+          ;;
+      esac
+  register: _fpr_script
+  when: k3s_disable_free_page_reporting | bool
+
+- name: Install the unit that stops free page reporting
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/virtio-balloon-no-reporting.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by the k3s-dhbw-cloud role (k3s_disable_free_page_reporting). Do not edit on the node.
+      [Unit]
+      Description=Stop virtio-balloon free page reporting (unbind the balloon driver)
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/sbin/virtio-balloon-reporting off
+      ExecStop=/usr/local/sbin/virtio-balloon-reporting on
+
+      [Install]
+      WantedBy=multi-user.target
+  register: _fpr_unit
+  when: k3s_disable_free_page_reporting | bool
+
+- name: Enable and run the unit
+  become: true
+  ansible.builtin.systemd:
+    name: virtio-balloon-no-reporting.service
+    enabled: true
+    state: "{{ 'restarted' if (_fpr_unit is changed or _fpr_script is changed) else 'started' }}"
+    daemon_reload: "{{ _fpr_unit is changed }}"
+  # In check mode a new unit is not written yet, so systemd would not find it
+  when:
+    - k3s_disable_free_page_reporting | bool
+    - not (ansible_check_mode and _fpr_unit is changed)
+
+# Off removes the unit again, and stopping it first binds the driver back, so turning the switch off really reverts.
+- name: Look for the unit
+  ansible.builtin.stat:
+    path: /etc/systemd/system/virtio-balloon-no-reporting.service
+  register: _fpr_unit_file
+  when: not (k3s_disable_free_page_reporting | bool)
+
+- name: Stop and disable the unit (binds the balloon driver again)
+  become: true
+  ansible.builtin.systemd:
+    name: virtio-balloon-no-reporting.service
+    enabled: false
+    state: stopped
+  when:
+    - not (k3s_disable_free_page_reporting | bool)
+    - _fpr_unit_file.stat.exists
+
+- name: Remove the unit and the script
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/virtio-balloon-no-reporting.service
+    - /usr/local/sbin/virtio-balloon-reporting
+  register: _fpr_unit_removed
+  when:
+    - not (k3s_disable_free_page_reporting | bool)
+    - _fpr_unit_file.stat.exists
+
+- name: Reload systemd after removing the unit
+  become: true
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: _fpr_unit_removed is changed

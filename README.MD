@@ -325,11 +325,12 @@ Every task file is included with its tags applied to the tasks inside, so a narr
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `preflight`, `python`      | Python bootstrap on a fresh host (`preflight` also covers the connectivity check)                               |
 | `bootstrap`                | Base packages, client tooling, Longhorn node prerequisites, kernel sysctls                                      |
-| `k3s`                      | Network settings, upstream DNS, connectivity check, pod MTU, k3s install, kubelet image GC, gateway-api-crd override |
+| `k3s`                      | Network settings, upstream DNS, connectivity check, pod MTU, k3s install, kubelet image GC, free page reporting switch, gateway-api-crd override |
 | `network`                  | Network settings, upstream DNS, connectivity check                                                              |
 | `upstream_dns`             | Only the `/etc/resolv.conf` management (`upstream_dns_servers`)                                                  |
 | `connectivity`             | Only the inter-node overlay connectivity check                                                                  |
 | `image_gc`                 | Only the kubelet image garbage collection drop-in                                                               |
+| `free_page_reporting`      | Only the virtio-balloon free page reporting switch (`k3s_disable_free_page_reporting`)                          |
 | `gateway_api`              | Only the gateway-api-crd chart override (k3s#15097, server only)                                                |
 | `mtu`                      | Network settings and the pod MTU (flannel CNI config, `cni0`)                                                    |
 | `helm`                     | helm-diff plugin and Helm repositories (server only)                                                            |
@@ -384,6 +385,18 @@ Applies to every node. The settings are written as a k3s drop-in (`/etc/rancher/
 | `k3s_image_gc_enabled`        | `true`  | Lower kubelet's image GC thresholds (upstream starts at 85 % disk usage). `false` removes the drop-in, reverting to kubelet's defaults.                                     |
 | `k3s_image_gc_high_threshold` | `75`    | Disk usage (percent) above which kubelet starts deleting unused images, oldest first.                                                                                       |
 | `k3s_image_gc_low_threshold`  | `65`    | Usage kubelet deletes down to. Keep it above what the node uses for everything that is not an image (volumes, logs, system), or kubelet can never reach it and keeps retrying. |
+
+### virtio-balloon free page reporting
+
+On KVM guests whose virtio balloon offers free page reporting (feature bit 5, offered by OpenStack/libvirt), the guest kernel hands freed memory back to the host about two seconds after it was freed. Allocating that memory again is slow (measured 120–200 MB/s instead of several GB/s), so every write burst after a pause stalls: page cache, image pulls, a file server taking writes. On an OpenStack cloud, writing 500 MB into the page cache after a few seconds idle took 1.5–3.3 s in 4 of 10 runs instead of 0.3 s, and SMB writes between a k3s node and a file server VM had 8 of 30 runs above 1.5 s until both sides were changed (then none, max 0.96 s).
+
+The kernel has no switch for reporting alone, so `k3s_disable_free_page_reporting: true` installs a systemd unit (`virtio-balloon-no-reporting.service`, script `/usr/local/sbin/virtio-balloon-reporting`) that unbinds the `virtio_balloon` driver from devices offering the feature, at every boot. No restart and no reboot is needed. The host can then no longer reclaim memory through the balloon and gets no memory statistics from the guest: if the cloud overcommits memory, agree with its operators first. Hosts without such a device (bare metal, other hypervisors) are left alone. Tag `free_page_reporting`.
+
+| Variable                          | Default | Description |
+| --------------------------------- | ------- | ----------- |
+| `k3s_disable_free_page_reporting` | `false` | `true` unbinds the balloon driver where it offers free page reporting. `false` stops and removes the unit if it was installed, which binds the driver again. |
+
+The task file also works on its own for nodes that join outside the role: `include_role` with `name: k3s-dhbw-cloud-role` and `tasks_from: 04d_free_page_reporting.yml`.
 
 ### gateway-api-crd chart override
 
@@ -525,6 +538,11 @@ kubectl get nodes
 ## Changelog
 
 This role uses calendar versioning (`YYYY.MM.DD`).
+
+### 2026.12.10
+
+**Added**
+- **Switch for virtio-balloon free page reporting** (`k3s_disable_free_page_reporting`, default `false`, so nothing changes unless it is set). On OpenStack guests the reporting made write bursts after a pause stall for seconds, because memory handed back to the host is slow to allocate again; `true` unbinds the balloon driver through a systemd unit on every node, `false` removes the unit and binds the driver again. Usable on its own via `tasks_from: 04d_free_page_reporting.yml`. Tag `free_page_reporting`.
 
 ### 2026.12.06
 

@@ -125,6 +125,12 @@ k3s_image_gc_high_threshold: 75
 # retries every few minutes having already deleted all it can.
 k3s_image_gc_low_threshold: 65
 
+# -----------------------------------------------------------------------------
+## 🎈 virtio-balloon free page reporting
+# -----------------------------------------------------------------------------
+# On KVM guests whose balloon device offers free page reporting (OpenStack does), freed memory goes back to the host about two seconds later and is slow to allocate again: write bursts after a pause (page cache, image pulls, file servers) stall for seconds. True installs a unit that unbinds the virtio_balloon driver from such devices at every boot; the host then can no longer take memory back through the balloon, so agree with the cloud's operators first if they overcommit memory. False (default) leaves the driver alone and removes the unit again if it was installed, binding the driver back. Hosts without such a device are not affected either way.
+k3s_disable_free_page_reporting: false
+
 # Workaround for k3s-io/k3s#15097: the gateway-api-crd chart packaged with k3s v1.37.3 fails to install forever (forceConflicts without server-side apply) and its job retries every few seconds. True writes a HelmChartConfig with forceConflicts: false into the k3s auto-deploy directory of the server nodes; false removes it again (k3s then deletes the object). Turn it off once k3s ships a fixed chart.
 k3s_gateway_api_crd_workaround: true
 
